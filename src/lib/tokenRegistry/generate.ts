@@ -23,6 +23,10 @@ import {
   fetchLifiTokens,
   fetchTokenList,
 } from './fetch';
+import {
+  addCanonicalBlockedChainIds,
+  fetchLayerZeroMetadata,
+} from './layerZero';
 import { fetchNativeTokenLinks } from './nativeTokens';
 import { findOftTokens } from './oft';
 import { buildTopTokens } from './top';
@@ -159,10 +163,14 @@ export async function generateTokenRegistry({
       }),
     );
   }
-  const tokensByChainId = addCounterparts({
+  const tokensByChainId = addCanonicalBlockedChainIds({
     chains,
-    tokensByChainId: builtTokens,
-    curatedTokenGroups,
+    tokensByChainId: addCounterparts({
+      chains,
+      tokensByChainId: builtTokens,
+      curatedTokenGroups,
+    }),
+    metadata: await fetchLayerZeroMetadata(),
   });
 
   const files = new Map<string, ChainFile | PairFile | TopFile | IndexFile>();

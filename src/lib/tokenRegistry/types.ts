@@ -65,6 +65,9 @@ export type RegistryToken = {
   parentAddress?: string;
   // Set on canonical parent tokens that answer oftVersion().
   isOft?: true;
+  // On a canonical parent token, the child chains its canonical deposit may not reach, because
+  // LayerZero bridges the token there. Absent when no chain blocks it.
+  canonicalBlockedChainIds?: number[];
   // The same token on the other registry chains, keyed by chain id.
   counterparts?: Record<string, string>;
 };

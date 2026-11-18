@@ -14,6 +14,11 @@ import {
 import { checkShrink } from '../../src/lib/tokenRegistry/generate';
 import { buildTopTokens } from '../../src/lib/tokenRegistry/top';
 import {
+  addCanonicalBlockedChainIds,
+  isOftDepositBlocked,
+  parseLayerZeroMetadata,
+} from '../../src/lib/tokenRegistry/layerZero';
+import {
   ChainFileV2,
   CuratedToken,
   IndexFileV2,
@@ -789,6 +794,109 @@ describe('Token registry', () => {
       ).toEqual({
         [ETHEREUM]: NATIVE_TOKEN_ADDRESS,
       });
+    });
+  });
+
+  describe('OFT deposits', () => {
+    const OFT_ETHEREUM = '0x00000000000000000000000000000000000000f1';
+    const CANONICAL_ARBITRUM = '0x00000000000000000000000000000000000000f2';
+    const OFT_ARBITRUM = '0x00000000000000000000000000000000000000f3';
+    const peggedToEthereum = { address: OFT_ETHEREUM, chainName: 'ethereum' };
+    const metadata = parseLayerZeroMetadata({
+      ethereum: { tokens: { [OFT_ETHEREUM]: { type: 'ProxyOFT' } } },
+      arbitrum: {
+        tokens: { [OFT_ARBITRUM]: { type: 'OFT', peggedTo: peggedToEthereum } },
+      },
+    });
+    const deposit = {
+      metadata,
+      parentChainId: ETHEREUM,
+      parentAddress: OFT_ETHEREUM,
+      childChainId: ARBITRUM_ONE,
+      childAddress: CANONICAL_ARBITRUM,
+      answersOftVersion: false,
+    };
+
+    it('blocks a deposit that LayerZero has an OFT deployment for', () => {
+      expect(isOftDepositBlocked(deposit)).toBe(true);
+    });
+
+    it('allows a deposit to a child token that LayerZero knows', () => {
+      const knowsChild = parseLayerZeroMetadata({
+        ethereum: { tokens: { [OFT_ETHEREUM]: { type: 'ProxyOFT' } } },
+        arbitrum: {
+          tokens: {
+            [OFT_ARBITRUM]: { type: 'OFT', peggedTo: peggedToEthereum },
+            [CANONICAL_ARBITRUM]: { type: 'ERC20' },
+          },
+        },
+      });
+      expect(isOftDepositBlocked({ ...deposit, metadata: knowsChild })).toBe(
+        false,
+      );
+    });
+
+    it('allows a deposit when LayerZero has no OFT deployment on the child chain', () => {
+      const plainChild = parseLayerZeroMetadata({
+        ethereum: { tokens: { [OFT_ETHEREUM]: { type: 'ProxyOFT' } } },
+        arbitrum: {
+          tokens: {
+            [OFT_ARBITRUM]: { type: 'ERC20', peggedTo: peggedToEthereum },
+          },
+        },
+      });
+      expect(isOftDepositBlocked({ ...deposit, metadata: plainChild })).toBe(
+        false,
+      );
+      expect(isOftDepositBlocked({ ...deposit, childChainId: L3 })).toBe(false);
+    });
+
+    it('blocks a token that LayerZero does not list only when it answers oftVersion()', () => {
+      const unlisted = { ...deposit, parentAddress: DAI_ETHEREUM };
+      expect(isOftDepositBlocked(unlisted)).toBe(false);
+      expect(
+        isOftDepositBlocked({ ...unlisted, answersOftVersion: true }),
+      ).toBe(true);
+    });
+
+    it('records the blocked child chains on the parent token', () => {
+      const tokensByChainId = addCanonicalBlockedChainIds({
+        chains,
+        metadata,
+        tokensByChainId: new Map([
+          [
+            ETHEREUM,
+            [
+              {
+                address: OFT_ETHEREUM,
+                symbol: 'OFT',
+                name: 'OFT',
+                decimals: 18,
+              },
+            ],
+          ],
+          [
+            ARBITRUM_ONE,
+            [
+              {
+                address: CANONICAL_ARBITRUM,
+                symbol: 'OFT',
+                name: 'OFT',
+                decimals: 18,
+                parentAddress: OFT_ETHEREUM,
+              },
+            ],
+          ],
+        ]),
+      });
+      expect(
+        findToken(tokensByChainId, ETHEREUM, OFT_ETHEREUM)
+          ?.canonicalBlockedChainIds,
+      ).toEqual([ARBITRUM_ONE]);
+      expect(
+        findToken(tokensByChainId, ARBITRUM_ONE, CANONICAL_ARBITRUM)
+          ?.canonicalBlockedChainIds,
+      ).toBeUndefined();
     });
   });
 
